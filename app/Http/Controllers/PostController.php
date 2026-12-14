@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Post;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Storage;
 
 class PostController extends Controller
 {
@@ -12,8 +13,9 @@ class PostController extends Controller
      */
     public function index()
     {
-        $posts=Post::orderBy('id', 'desc')->paginate(5);
-        //return view('posts.index', ['posts'=>$posts]);
+        $posts = Post::orderBy('id', 'desc')->paginate(5);
+
+        // return view('posts.index', ['posts'=>$posts]);
         return view('posts.index', compact('posts'));
     }
 
@@ -30,7 +32,13 @@ class PostController extends Controller
      */
     public function store(Request $request)
     {
-        $request->validate(self::rules());
+        $datos = $request->validate(self::rules());
+        // vamos a configurar el tema de la imagen
+        $datos['imagen'] = $request->imagen?->store('imagenes') ?? '/imagenes/noimage.jpg';
+        Post::create($datos);
+
+        return redirect()->route('posts.index')->with('mensaje', 'Post Guardado');
+
     }
 
     /**
@@ -46,7 +54,7 @@ class PostController extends Controller
      */
     public function edit(Post $post)
     {
-        //
+        return view('posts.edit', compact('post'));
     }
 
     /**
@@ -54,7 +62,21 @@ class PostController extends Controller
      */
     public function update(Request $request, Post $post)
     {
-        //
+        $imagenVieja = $post->imagen;
+        $datos = $request->validate(self::rules($post->id));
+        if ($request->imagen) {
+            // si pasa esto es por que el usuario ha subido una imagen
+            // 1.- Guardo la imagen Nueva y actualizo el campo imagen con la ruta
+            $datos['imagen'] = $request->imagen->store('imagenes');
+            // 2.- elimino la vieja Si no es noimage.jpg
+            if (basename($imagenVieja) != 'noimage.jpg') {
+                Storage::delete($imagenVieja);
+            }
+        }
+        $post->update($datos);
+
+        return redirect()->route('posts.index')->with('mensaje', 'Post modificado');
+
     }
 
     /**
@@ -62,15 +84,36 @@ class PostController extends Controller
      */
     public function destroy(Post $post)
     {
-        //
+        $imagenVieja = $post->imagen;
+        $post->delete();
+        if (basename($imagenVieja) != 'noimage.jpg') {
+            Storage::delete($imagenVieja);
+        }
+
+        return redirect()->route('posts.index')->with('mensaje', 'Post Borrado');
+
     }
 
-    private static function rules(?int $id=null): array{
+    private static function rules(?int $id = null): array
+    {
         return [
-            'titulo'=>['required', 'string', 'min:3', 'max:100', 'unique:posts,titulo,'.$id],
-            'contenido'=>['required', 'string', 'min:15', 'max:250'],
-            'estado'=>['required', 'in:Publicado,Borrador'],
-            'imagen'=>['nullable', 'image', 'max:2048']
+            'titulo' => ['required', 'string', 'min:3', 'max:100', 'unique:posts,titulo,'.$id],
+            'contenido' => ['required', 'string', 'min:15', 'max:250'],
+            'estado' => ['required', 'in:Publicado,Borrador'],
+            'imagen' => ['nullable', 'image', 'max:2048'],
         ];
+    }
+
+    public function cambiarEstado(Post $post)
+    {
+        $estado = $post->estado == 'Publicado' ? 'Borrador' : 'Publicado';
+        /*$post->update([
+            'estado'=>$estado
+            ])
+        */
+        $post->update(compact('estado'));
+
+        return redirect()->route('posts.index');
+
     }
 }
